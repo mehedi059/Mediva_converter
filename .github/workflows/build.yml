@@ -1,0 +1,55 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Arrange flat files into folders
+        run: bash arrange.sh
+
+      - name: Download LAME (MP3 encoder source)
+        run: |
+          mkdir -p app/src/main/cpp/lame
+          curl -fL --retry 3 -o lame.tar.gz https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+          tar xzf lame.tar.gz --strip-components=1 -C app/src/main/cpp/lame
+
+      - name: Use latest stable dependency versions
+        run: |
+          latest() { curl -fsL "$1" | grep -oP '(?<=<version>)[^<]+' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1; }
+          G=https://dl.google.com/dl/android/maven2
+          M=https://repo1.maven.org/maven2
+          set_prop() { if [ -n "$2" ]; then sed -i "s/^$1=.*/$1=$2/" gradle.properties; fi; }
+          AGP=$(curl -fsL $G/com/android/tools/build/gradle/maven-metadata.xml | grep -oP '(?<=<version>)[^<]+' | grep -E '^9\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          set_prop agpVersion "$AGP"
+          set_prop kotlinVersion "$(latest $M/org/jetbrains/kotlin/kotlin-gradle-plugin/maven-metadata.xml)"
+          set_prop media3Version "$(latest $G/androidx/media3/media3-transformer/maven-metadata.xml)"
+          set_prop composeBomVersion "$(latest $G/androidx/compose/compose-bom/maven-metadata.xml)"
+          set_prop activityVersion "$(latest $G/androidx/activity/activity-compose/maven-metadata.xml)"
+          set_prop coroutinesVersion "$(latest $M/org/jetbrains/kotlinx/kotlinx-coroutines-android/maven-metadata.xml)"
+          cat gradle.properties
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: current
+
+      - name: Build release APK
+        run: gradle assembleRelease --stacktrace
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Mediva-APK
+          path: app/build/outputs/apk/release/*.apk
