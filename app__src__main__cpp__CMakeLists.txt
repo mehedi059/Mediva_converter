@@ -9,7 +9,8 @@ add_library(lamejni SHARED lame_jni.c ${LAME_SRC})
 target_include_directories(lamejni PRIVATE ${LAME}/include ${LAME}/libmp3lame ${LAME})
 target_compile_definitions(lamejni PRIVATE
     STDC_HEADERS HAVE_STDINT_H HAVE_STRCHR HAVE_MEMCPY HAVE_LIMITS_H HAVE_ERRNO_H
-    HAVE_STRING_H HAVE_STDLIB_H LAME_LIBRARY_BUILD NDEBUG)
+    HAVE_STRING_H HAVE_STDLIB_H LAME_LIBRARY_BUILD NDEBUG
+    ieee754_float32_t=float)
 target_compile_options(lamejni PRIVATE -O3 -w)
 target_link_options(lamejni PRIVATE -Wl,-z,max-page-size=16384)
 target_link_libraries(lamejni m)
