@@ -139,9 +139,9 @@ object Prefs {
         Cat.values().forEach { dirs[it.name] = s.getString("dir_" + it.name, "") ?: "" }
     }
 
-    fun setLang(v: String) { lang = v; sp?.edit()?.putString("lang", v)?.apply() }
-    fun setTheme(v: String) { theme = v; sp?.edit()?.putString("theme", v)?.apply() }
-    fun setKbps(v: Int) { kbps = v; sp?.edit()?.putInt("kbps", v)?.apply() }
+    @JvmName("applyLang") fun setLang(v: String) { lang = v; sp?.edit()?.putString("lang", v)?.apply() }
+    @JvmName("applyTheme") fun setTheme(v: String) { theme = v; sp?.edit()?.putString("theme", v)?.apply() }
+    @JvmName("applyKbps") fun setKbps(v: Int) { kbps = v; sp?.edit()?.putInt("kbps", v)?.apply() }
     fun dir(c: Cat): String = dirs[c.name] ?: ""
     fun setDir(c: Cat, v: String) { dirs[c.name] = v; sp?.edit()?.putString("dir_" + c.name, v)?.apply() }
 }
