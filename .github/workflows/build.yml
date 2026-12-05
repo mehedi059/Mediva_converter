@@ -20,7 +20,7 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-36" "cmake;3.22.1"
+          "$SDKM" "cmake;3.22.1" "cmake;3.22.1"
 
       - name: Arrange flat files into folders
         run: bash arrange.sh
