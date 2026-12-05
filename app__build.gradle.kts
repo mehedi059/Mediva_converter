@@ -7,7 +7,7 @@ fun v(name: String) = providers.gradleProperty(name).get()
 
 android {
     namespace = "com.mehedi.mediva"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.mehedi.mediva"
