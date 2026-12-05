@@ -51,7 +51,7 @@ jobs:
           gradle-version: current
 
       - name: Build release APK
-        run: gradle assembleRelease --stacktrace
+       run: gradle assembleRelease --console=plain 2>&1 | grep -v "^\s*at " | tail -60
 
       - uses: actions/upload-artifact@v5
         with:
