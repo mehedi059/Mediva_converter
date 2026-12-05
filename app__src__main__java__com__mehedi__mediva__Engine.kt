@@ -4,15 +4,35 @@ package com.mehedi.mediva
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
+import android.util.Xml
+import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.effect.Presentation
@@ -25,17 +45,27 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteOrder
+import java.util.zip.ZipInputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.xmlpull.v1.XmlPullParser
 
 /** Native LAME MP3 encoder (built from source by CMake). */
 object Lame {
@@ -46,32 +76,22 @@ object Lame {
     external fun close()
 }
 
-enum class Tool(
-    val emoji: String, val en: String, val bn: String,
-    val descEn: String, val descBn: String,
-    val video: Boolean, val c1: Long, val c2: Long
-) {
-    VIDEO_TO_MP3("🎵", "Video to MP3", "ভিডিও থেকে MP3", "Extract the sound", "ভিডিও থেকে শুধু অডিও", true, 0xFF6C5CE7, 0xFFA29BFE),
-    VIDEO_TRIM("✂️", "Trim Video", "ভিডিও ট্রিম", "Cut start & end", "শুরু ও শেষ কেটে ফেলুন", true, 0xFF0984E3, 0xFF74B9FF),
-    VIDEO_MUTE("🔇", "Mute Video", "ভিডিও মিউট", "Remove the sound", "ভিডিওর সাউন্ড বাদ দিন", true, 0xFFE17055, 0xFFFAB1A0),
-    VIDEO_COMPRESS("📦", "Compress Video", "ভিডিও কম্প্রেস", "Reach a target size", "পছন্দের সাইজে আনুন", true, 0xFF00B894, 0xFF55EFC4),
-    AUDIO_TRIM("✂️", "Trim Audio", "অডিও ট্রিম", "Cut start & end", "শুরু ও শেষ কেটে ফেলুন", false, 0xFFD63031, 0xFFFF7675),
-    AUDIO_MUTE("🔕", "Mute Audio Part", "অডিও মিউট", "Silence a section", "একটা অংশ নীরব করুন", false, 0xFF6D214F, 0xFFB33771),
-    AUDIO_SPLIT("🔀", "Split Audio", "অডিও স্প্লিট", "Cut into equal parts", "সমান ভাগে ভাগ করুন", false, 0xFFFD9644, 0xFFFED330),
-    AUDIO_COMPRESS("📉", "Compress Audio", "অডিও কম্প্রেস", "Reach a target size", "পছন্দের সাইজে আনুন", false, 0xFF0ABDE3, 0xFF48DBFB)
-}
-
 data class Picked(
     val uri: Uri, val name: String, val size: Long,
     val durationMs: Long, val width: Int, val height: Int
 )
 
-class Params(val startMs: Long, val endMs: Long, val parts: Int, val targetMb: Int, val kbps: Int)
-data class Out(val uri: Uri, val name: String)
+class Params(
+    val startMs: Long, val endMs: Long, val parts: Int,
+    val targetMb: Int, val kbps: Int,
+    val targetKb: Int = 0, val fmt: String = "jpg", val width: Int = 0
+)
+
+data class Out(val uri: Uri, val name: String, val mime: String)
 
 object Engine {
 
-    fun inspect(ctx: Context, uri: Uri): Picked {
+    fun inspect(ctx: Context, uri: Uri, cat: Cat): Picked {
         var name = "file"
         var size = 0L
         ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
@@ -82,18 +102,35 @@ object Engine {
                 if (s >= 0) size = c.getLong(s)
             }
         }
-        val r = MediaMetadataRetriever()
         var dur = 0L; var w = 0; var h = 0
-        try {
-            r.setDataSource(ctx, uri)
-            dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-            h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-        } finally { r.release() }
+        when (cat) {
+            Cat.VIDEO, Cat.AUDIO -> {
+                val r = MediaMetadataRetriever()
+                try {
+                    r.setDataSource(ctx, uri)
+                    dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                } finally { r.release() }
+            }
+            Cat.IMAGE -> {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+                w = o.outWidth; h = o.outHeight
+            }
+            Cat.DOC -> {}
+        }
         return Picked(uri, name, size, dur, w, h)
     }
 
-    suspend fun process(ctx: Context, tool: Tool, p: Picked, prm: Params, prog: (Float) -> Unit): List<Out> {
+    suspend fun process(ctx: Context, tool: Tool, picks: List<Picked>, prm: Params, prog: (Float) -> Unit): List<Out> =
+        when (tool.cat) {
+            Cat.IMAGE -> Images.process(ctx, tool, picks, prm, prog)
+            Cat.DOC -> Docx.convert(ctx, picks[0], prog)
+            else -> av(ctx, tool, picks[0], prm, prog)
+        }
+
+    private suspend fun av(ctx: Context, tool: Tool, p: Picked, prm: Params, prog: (Float) -> Unit): List<Out> {
         val base = p.name.substringBeforeLast('.').take(60)
         val dir = File(ctx.cacheDir, "work").apply { mkdirs() }
         val outs = mutableListOf<Out>()
@@ -102,20 +139,20 @@ object Engine {
         if (dur <= 0) error(tr("Could not read this file's duration.", "ফাইলের দৈর্ঘ্য পড়া যায়নি।"))
 
         when (tool) {
-            Tool.VIDEO_TO_MP3 -> {
+            Tool.VIDEO_TO_MP3, Tool.AUDIO_TO_MP3 -> {
                 val f = tmp("mp3")
                 encodeMp3(ctx, p.uri, f, 0, dur, -1, -1, prm.kbps, prog)
-                outs += save(ctx, f, "$base.mp3", "audio/mpeg", true)
+                outs += save(ctx, f, "$base.mp3", "audio/mpeg", Cat.AUDIO)
             }
             Tool.AUDIO_TRIM -> {
                 val f = tmp("mp3")
                 encodeMp3(ctx, p.uri, f, prm.startMs, prm.endMs, -1, -1, prm.kbps, prog)
-                outs += save(ctx, f, "${base}_trim.mp3", "audio/mpeg", true)
+                outs += save(ctx, f, "${base}_trim.mp3", "audio/mpeg", Cat.AUDIO)
             }
             Tool.AUDIO_MUTE -> {
                 val f = tmp("mp3")
                 encodeMp3(ctx, p.uri, f, 0, dur, prm.startMs, prm.endMs, prm.kbps, prog)
-                outs += save(ctx, f, "${base}_muted.mp3", "audio/mpeg", true)
+                outs += save(ctx, f, "${base}_muted.mp3", "audio/mpeg", Cat.AUDIO)
             }
             Tool.AUDIO_SPLIT -> {
                 val n = prm.parts
@@ -124,8 +161,8 @@ object Engine {
                     val s = i * len
                     val e = if (i == n - 1) dur else s + len
                     val f = tmp("mp3")
-                    encodeMp3(ctx, p.uri, f, s, e, -1, -1, prm.kbps, { prog((i + it) / n) })
-                    outs += save(ctx, f, "${base}_part${i + 1}.mp3", "audio/mpeg", true)
+                    encodeMp3(ctx, p.uri, f, s, e, -1, -1, prm.kbps) { prog((i + it) / n) }
+                    outs += save(ctx, f, "${base}_part${i + 1}.mp3", "audio/mpeg", Cat.AUDIO)
                 }
             }
             Tool.AUDIO_COMPRESS -> {
@@ -133,17 +170,22 @@ object Engine {
                 if (kbps < 32) error(tr("Target is too small for this audio length. Choose a bigger size.", "এই অডিওর জন্য টার্গেট সাইজ খুব ছোট। বড় সাইজ দিন।"))
                 val f = tmp("mp3")
                 encodeMp3(ctx, p.uri, f, 0, dur, -1, -1, minOf(kbps, 320), prog)
-                outs += save(ctx, f, "${base}_small.mp3", "audio/mpeg", true)
+                outs += save(ctx, f, "${base}_small.mp3", "audio/mpeg", Cat.AUDIO)
+            }
+            Tool.VIDEO_TO_MP4 -> {
+                val f = tmp("mp4")
+                exportVideo(ctx, p.uri, f, null, null, false, null, null, prog)
+                outs += save(ctx, f, "$base.mp4", "video/mp4", Cat.VIDEO)
             }
             Tool.VIDEO_TRIM -> {
                 val f = tmp("mp4")
                 exportVideo(ctx, p.uri, f, prm.startMs, prm.endMs, false, null, null, prog)
-                outs += save(ctx, f, "${base}_trim.mp4", "video/mp4", false)
+                outs += save(ctx, f, "${base}_trim.mp4", "video/mp4", Cat.VIDEO)
             }
             Tool.VIDEO_MUTE -> {
                 val f = tmp("mp4")
                 exportVideo(ctx, p.uri, f, null, null, true, null, null, prog)
-                outs += save(ctx, f, "${base}_muted.mp4", "video/mp4", false)
+                outs += save(ctx, f, "${base}_muted.mp4", "video/mp4", Cat.VIDEO)
             }
             Tool.VIDEO_COMPRESS -> {
                 val totalBits = prm.targetMb * 1024.0 * 1024.0 * 8 * 0.92
@@ -159,8 +201,9 @@ object Engine {
                 }
                 val f = tmp("mp4")
                 exportVideo(ctx, p.uri, f, null, null, false, vBps.toInt(), height, prog)
-                outs += save(ctx, f, "${base}_small.mp4", "video/mp4", false)
+                outs += save(ctx, f, "${base}_small.mp4", "video/mp4", Cat.VIDEO)
             }
+            else -> error("Unsupported tool")
         }
         return outs
     }
@@ -278,7 +321,7 @@ object Engine {
                 }
                 val ob = codec.dequeueOutputBuffer(info, 10_000)
                 if (ob == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    if (lameOpen) { /* format change mid-stream is not expected */ } else openLame()
+                    if (!lameOpen) openLame()
                 } else if (ob >= 0) {
                     val pts = info.presentationTimeUs
                     if (info.size > 0 && pts >= startUs && pts < endUs) {
@@ -315,22 +358,87 @@ object Engine {
         }
     }
 
-    // ---------- Save to Music/Mediva or Movies/Mediva ----------
-    private suspend fun save(ctx: Context, f: File, name: String, mime: String, audio: Boolean): Out =
+    // ---------- Save: custom folder (Settings) or default Mediva folder ----------
+    suspend fun save(ctx: Context, f: File, name: String, mime: String, cat: Cat): Out =
         withContext(Dispatchers.IO) {
+            val custom = Prefs.dir(cat)
+            if (custom.isNotEmpty()) {
+                try {
+                    val tree = DocumentFile.fromTreeUri(ctx, Uri.parse(custom))
+                    val df = tree?.createFile(mime, name)
+                    if (df != null) {
+                        ctx.contentResolver.openOutputStream(df.uri)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+                        f.delete()
+                        return@withContext Out(df.uri, df.name ?: name, mime)
+                    }
+                } catch (_: Exception) { /* fall back to default folder */ }
+            }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, if (audio) "Music/Mediva" else "Movies/Mediva")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, cat.folder)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val coll = if (audio) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val coll = when (cat) {
+                Cat.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                Cat.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                Cat.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                Cat.DOC -> MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
             val uri = ctx.contentResolver.insert(coll, values) ?: error("Could not create output file")
             ctx.contentResolver.openOutputStream(uri)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             ctx.contentResolver.update(uri, values, null, null)
             f.delete()
-            Out(uri, name)
+            Out(uri, name, mime)
         }
 }
+
+object Images {
+
+    private fun decode(ctx: Context, uri: Uri, maxSide: Int = 0, targetW: Int = 0): Bitmap {
+        val src = ImageDecoder.createSource(ctx.contentResolver, uri)
+        return ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+            dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            if (targetW > 0 && w > 0) {
+                dec.setTargetSize(targetW, max(1, (h.toLong() * targetW / w).toInt()))
+            } else if (maxSide > 0 && max(w, h) > maxSide) {
+                val s = maxSide.toFloat() / max(w, h)
+                dec.setTargetSize(max(1, (w * s).toInt()), max(1, (h * s).toInt()))
+            }
+        }
+    }
+
+    private fun format(f: String): Bitmap.CompressFormat = when (f) {
+        "png" -> Bitmap.CompressFormat.PNG
+        "webp" -> if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+        else -> Bitmap.CompressFormat.JPEG
+    }
+
+    private fun mimeOf(f: String) = when (f) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
+    private fun extOf(f: String) = if (f == "jpg") "jpg" else f
+
+    private fun flatten(b: Bitmap): Bitmap {
+        if (!b.hasAlpha()) return b
+        val o = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(o)
+        c.drawColor(Color.WHITE)
+        c.drawBitmap(b, 0f, 0f, null)
+        return o
+    }
+
+    private fun enc(b: Bitmap, f: String, q: Int): ByteArray {
+        val bos = ByteArrayOutputStream()
+        val src = if (f == "jpg") flatten(b) else b
+        src.compress(format(f), q, bos)
+        return bos.toByteArray()
+    }
+
+    suspend fun process(ctx: Context, tool: Tool, picks: List<Picked>, prm: Params, prog: (Float) -> Unit): List<Out> =
+        withContext(Dispatchers.Default) {
+            val outs = mutableListOf<Out>()
+            val dir = File(ctx.cacheDir, "work").apply { mkdirs() }
+ 
