@@ -17,8 +17,8 @@ android {
         applicationId = "com.mehedi.mediva"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -53,4 +53,6 @@ dependencies {
     implementation("androidx.media3:media3-transformer:${v("media3Version")}")
     implementation("androidx.media3:media3-effect:${v("media3Version")}")
     implementation("androidx.media3:media3-common:${v("media3Version")}")
+    implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 }
