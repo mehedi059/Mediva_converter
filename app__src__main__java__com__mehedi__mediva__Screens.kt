@@ -117,7 +117,7 @@ fun Home(onCat: (Cat) -> Unit, onTool: (Tool) -> Unit, onSettings: () -> Unit, m
         item(span = { GridItemSpan(maxLineSpan) }) { TaskBanner(onTool) }
         items(Cat.values().toList()) { c ->
             Box(
-                Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(22.dp))
+                Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(22.dp))
                     .background(catBrush(c)).clickable { onCat(c) }.padding(16.dp)
             ) {
                 Column(Modifier.align(Alignment.BottomStart)) {
