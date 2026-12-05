@@ -51,7 +51,14 @@ jobs:
           gradle-version: current
 
       - name: Build release APK
-        run: gradle assembleRelease --console=plain 2>&1 | grep -v "^\s*at " | tail -60
+        shell: bash
+        run: |
+         set -o pipefail
+          gradle assembleRelease --console=plain --stacktrace 2>&1 | tee build.log | grep -v "^\s*at " | tail -80
+          
+      - name: Show errors
+        if: failure()
+       run: grep -E -A3 "^e: |What went wrong|error:" build.log | head -80
 
       - uses: actions/upload-artifact@v5
         with:
