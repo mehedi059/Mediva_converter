@@ -43,6 +43,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -89,6 +90,8 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val usesKbps = tool == Tool.VIDEO_TO_MP3 || tool == Tool.AUDIO_TO_MP3 || tool == Tool.AUDIO_TRIM || tool == Tool.AUDIO_MUTE || tool == Tool.AUDIO_SPLIT
     val mine = Tasks.current == tool
     val running = Tasks.running
+    val pv = remember(picks.firstOrNull()?.uri) { if (isRange && picks.isNotEmpty()) Preview(ctx, picks[0].uri) else null }
+    DisposableEffect(pv) { onDispose { pv?.release() } }
 
     fun onPicked(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -113,6 +116,7 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val multi = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { l -> onPicked(l) }
 
     fun begin() {
+        pv?.player?.pause()
         val tn = target.toIntOrNull() ?: 0
         val prm = Params(
             startMs = range.start.toLong(), endMs = range.endInclusive.toLong(), parts = parts.toInt(),
@@ -173,10 +177,19 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
 
             if (isRange) {
+                val mute = tool == Tool.AUDIO_MUTE
+                if (pv != null) {
+                    TrimPlayer(
+                        pv = pv, isVideo = tool.cat == Cat.VIDEO, dur = p.durationMs, range = range, onRange = { range = it },
+                        setStartText = if (mute) tr("Mute from here", "মিউট শুরু এখানে") else tr("Start here", "শুরু এখানে"),
+                        setEndText = if (mute) tr("Mute to here", "মিউট শেষ এখানে") else tr("End here", "শেষ এখানে")
+                    )
+                }
                 TrimEditor(
                     dur = p.durationMs, range = range, onRange = { range = it }, enabled = !running,
-                    startLabel = if (tool == Tool.AUDIO_MUTE) tr("Mute from", "মিউট শুরু") else tr("Start", "শুরু"),
-                    endLabel = if (tool == Tool.AUDIO_MUTE) tr("Mute to", "মিউট শেষ") else tr("End", "শেষ")
+                    startLabel = if (mute) tr("Mute from", "মিউট শুরু") else tr("Start", "শুরু"),
+                    endLabel = if (mute) tr("Mute to", "মিউট শেষ") else tr("End", "শেষ"),
+                    onScrub = { pv?.seek(it.toLong()) }
                 )
             }
             if (tool == Tool.AUDIO_SPLIT) {
