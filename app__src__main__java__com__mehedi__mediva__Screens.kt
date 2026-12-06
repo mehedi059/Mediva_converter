@@ -163,7 +163,7 @@ fun AboutCard() {
                 TextButton(onClick = { uri.openUri("https://facebook.com/mehedi.am") }) { Text("Facebook") }
                 TextButton(onClick = { uri.openUri("https://github.com/mehedi059") }) { Text("GitHub") }
             }
-            Text("Mediva v1.1.0 • MIT License • Free & ad-free", fontSize = 12.sp)
+            Text("Mediva v1.2.0 • MIT License • Free & ad-free", fontSize = 12.sp)
         }
     }
 }
@@ -201,7 +201,8 @@ fun CategoryScreen(cat: Cat, onTool: (Tool) -> Unit, onBack: () -> Unit, modifie
 @Composable
 fun TrimEditor(
     dur: Long, range: ClosedFloatingPointRange<Float>, onRange: (ClosedFloatingPointRange<Float>) -> Unit,
-    startLabel: String, endLabel: String, enabled: Boolean
+    startLabel: String, endLabel: String, enabled: Boolean,
+    onScrub: (Float) -> Unit = {}
 ) {
     val d = dur.toFloat().coerceAtLeast(1f)
     val maxZoom = (d / 1500f).coerceIn(1f, 120f)
@@ -215,8 +216,8 @@ fun TrimEditor(
     LaunchedEffect(range.start) { val q = parseT(sTxt); if (q == null || abs(q - range.start) > 60f) sTxt = fmtT(range.start) }
     LaunchedEffect(range.endInclusive) { val q = parseT(eTxt); if (q == null || abs(q - range.endInclusive) > 60f) eTxt = fmtT(range.endInclusive) }
 
-    fun setStart(v: Float) { onRange(v.coerceIn(0f, range.endInclusive)..range.endInclusive) }
-    fun setEnd(v: Float) { onRange(range.start..v.coerceIn(range.start, d)) }
+    fun setStart(v: Float) { val s0 = v.coerceIn(0f, range.endInclusive); onRange(s0..range.endInclusive); onScrub(s0) }
+    fun setEnd(v: Float) { val e0 = v.coerceIn(range.start, d); onRange(range.start..e0); onScrub(e0) }
     fun zoomTo(z: Float, center: Float) {
         zoom = z.coerceIn(1f, maxZoom)
         val l = d / zoom
@@ -270,11 +271,12 @@ fun TrimEditor(
         RangeSlider(
             value = shown, valueRange = vs..ve, enabled = enabled,
             onValueChange = { nr ->
-                var s = range.start; var e = range.endInclusive
-                if (abs(nr.start - shown.start) > 0.5f) s = nr.start
-                if (abs(nr.endInclusive - shown.endInclusive) > 0.5f) e = nr.endInclusive
+                var s = range.start; var e = range.endInclusive; var moved = -1f
+                if (abs(nr.start - shown.start) > 0.5f) { s = nr.start; moved = s }
+                if (abs(nr.endInclusive - shown.endInclusive) > 0.5f) { e = nr.endInclusive; moved = e }
                 if (s > e) { val x = s; s = e; e = x }
                 onRange(s..e)
+                if (moved >= 0f) onScrub(moved)
             }
         )
         Text(tr("Selected: ", "বাছাই: ") + fmtT(range.start) + " – " + fmtT(range.endInclusive) + "  (" + fmtT(range.endInclusive - range.start) + ")", fontWeight = FontWeight.SemiBold)
