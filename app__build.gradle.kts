@@ -55,4 +55,6 @@ dependencies {
     implementation("androidx.media3:media3-common:${v("media3Version")}")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    implementation("androidx.media3:media3-exoplayer:${v("media3Version")}")
+
 }
