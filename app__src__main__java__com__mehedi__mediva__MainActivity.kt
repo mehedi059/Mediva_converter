@@ -106,12 +106,14 @@ enum class Tool(
     VIDEO_TRIM(Cat.VIDEO, "✂️", "Trim Video", "ভিডিও ট্রিম", "Cut start & end precisely", "শুরু ও শেষ নিখুঁতভাবে কাটুন", "video/*"),
     VIDEO_MUTE(Cat.VIDEO, "🔇", "Mute Video", "ভিডিও মিউট", "Remove the sound", "ভিডিওর সাউন্ড বাদ দিন", "video/*"),
     VIDEO_COMPRESS(Cat.VIDEO, "📦", "Compress Video", "ভিডিও কম্প্রেস", "Reach a target size", "পছন্দের সাইজে আনুন", "video/*"),
+    VIDEO_DENOISE(Cat.VIDEO, "🧹", "Noise Removal", "নয়েজ রিমুভ", "Clean the sound of the video", "ভিডিওর সাউন্ডের নয়েজ পরিষ্কার করুন", "video/*"),
 
     AUDIO_TO_MP3(Cat.AUDIO, "🎶", "Convert to MP3", "MP3 কনভার্ট", "Any audio format to MP3", "যেকোনো অডিও থেকে MP3", "audio/*"),
     AUDIO_TRIM(Cat.AUDIO, "✂️", "Trim Audio", "অডিও ট্রিম", "Cut start & end precisely", "শুরু ও শেষ নিখুঁতভাবে কাটুন", "audio/*"),
     AUDIO_MUTE(Cat.AUDIO, "🔕", "Mute Audio Part", "অডিও মিউট", "Silence a section", "একটা অংশ নীরব করুন", "audio/*"),
     AUDIO_SPLIT(Cat.AUDIO, "🔀", "Split Audio", "অডিও স্প্লিট", "Cut into equal parts", "সমান ভাগে ভাগ করুন", "audio/*"),
     AUDIO_COMPRESS(Cat.AUDIO, "📉", "Compress Audio", "অডিও কম্প্রেস", "Reach a target size", "পছন্দের সাইজে আনুন", "audio/*"),
+    AUDIO_DENOISE(Cat.AUDIO, "🧹", "Noise Removal", "নয়েজ রিমুভ", "Clean background noise", "ব্যাকগ্রাউন্ড নয়েজ পরিষ্কার করুন", "audio/*"),
 
     IMAGE_COMPRESS(Cat.IMAGE, "📦", "Compress Image", "ছবি কম্প্রেস", "Reach a target size in KB", "KB-তে পছন্দের সাইজে আনুন", "image/*"),
     IMAGE_RESIZE(Cat.IMAGE, "📐", "Resize Image", "ছবি রিসাইজ", "Change width & height", "প্রস্থ ও উচ্চতা বদলান", "image/*"),
@@ -127,6 +129,8 @@ object Prefs {
     var lang by mutableStateOf("bn")
     var theme by mutableStateOf("system")
     var kbps by mutableIntStateOf(192)
+    var onlineUser by mutableStateOf("")
+    var onlinePass by mutableStateOf("")
     val dirs = mutableStateMapOf<String, String>()
 
     fun init(ctx: Context) {
@@ -136,12 +140,15 @@ object Prefs {
         lang = s.getString("lang", "bn") ?: "bn"
         theme = s.getString("theme", "system") ?: "system"
         kbps = s.getInt("kbps", 192)
+        onlineUser = s.getString("online_user", "") ?: ""
+        onlinePass = s.getString("online_pass", "") ?: ""
         Cat.values().forEach { dirs[it.name] = s.getString("dir_" + it.name, "") ?: "" }
     }
 
     @JvmName("applyLang") fun setLang(v: String) { lang = v; sp?.edit()?.putString("lang", v)?.apply() }
     @JvmName("applyTheme") fun setTheme(v: String) { theme = v; sp?.edit()?.putString("theme", v)?.apply() }
     @JvmName("applyKbps") fun setKbps(v: Int) { kbps = v; sp?.edit()?.putInt("kbps", v)?.apply() }
+    fun setOnline(u: String, p: String) { onlineUser = u; onlinePass = p; sp?.edit()?.putString("online_user", u)?.putString("online_pass", p)?.apply() }
     fun dir(c: Cat): String = dirs[c.name] ?: ""
     fun setDir(c: Cat, v: String) { dirs[c.name] = v; sp?.edit()?.putString("dir_" + c.name, v)?.apply() }
 }
@@ -156,12 +163,13 @@ object Tasks {
     var progress by mutableFloatStateOf(0f)
     var error by mutableStateOf<String?>(null)
     var results by mutableStateOf<List<Out>>(emptyList())
+    var note by mutableStateOf<String?>(null)
     private var job: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     fun clear() {
         if (running) return
-        results = emptyList(); error = null; progress = 0f; current = null
+        results = emptyList(); error = null; progress = 0f; current = null; note = null
     }
 
     fun cancel() { job?.cancel() }
@@ -169,7 +177,7 @@ object Tasks {
     fun start(ctx: Context, tool: Tool, picks: List<Picked>, prm: Params) {
         if (running) return
         val app = ctx.applicationContext
-        running = true; error = null; results = emptyList(); progress = 0f; current = tool
+        running = true; error = null; results = emptyList(); progress = 0f; current = tool; note = null
         app.startForegroundService(Intent(app, TaskService::class.java))
         job = scope.launch {
             try {
