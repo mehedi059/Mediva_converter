@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -121,6 +122,19 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
         }
+        Text(tr("Online AI noise removal (optional)", "অনলাইন এআই নয়েজ রিমুভ (ঐচ্ছিক)"), fontWeight = FontWeight.Bold)
+        Text(tr("Free Auphonic account (about 2 hours free per month). If it fails or there is no internet, Mediva cleans offline on your phone. Saved only on this phone.",
+            "ফ্রি Auphonic অ্যাকাউন্ট (মাসে প্রায় ২ ঘণ্টা ফ্রি)। কাজ না করলে বা ইন্টারনেট না থাকলে Mediva ফোনেই অফলাইনে করবে। শুধু এই ফোনেই সেভ থাকে।"), fontSize = 12.sp)
+        OutlinedTextField(
+            value = Prefs.onlineUser, onValueChange = { Prefs.setOnline(it, Prefs.onlinePass) },
+            label = { Text("Auphonic username") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = Prefs.onlinePass, onValueChange = { Prefs.setOnline(Prefs.onlineUser, it) },
+            label = { Text("Auphonic password") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
+        )
+
         Text(tr("App update", "অ্যাপ আপডেট"), fontWeight = FontWeight.Bold)
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
