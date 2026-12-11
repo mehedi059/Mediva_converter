@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(lamejni C)
 
+# ---- MP3 encoder (LAME) ----
 set(LAME ${CMAKE_CURRENT_SOURCE_DIR}/lame)
 file(GLOB LAME_SRC ${LAME}/libmp3lame/*.c)
 
@@ -14,3 +15,15 @@ target_compile_definitions(lamejni PRIVATE
 target_compile_options(lamejni PRIVATE -O3 -w)
 target_link_options(lamejni PRIVATE -Wl,-z,max-page-size=16384)
 target_link_libraries(lamejni m)
+
+# ---- Noise removal (RNNoise) ----
+set(RN ${CMAKE_CURRENT_SOURCE_DIR}/rnnoise)
+if(EXISTS ${RN}/src/denoise.c)
+    add_library(rnnoisejni SHARED rnnoise_jni.c
+        ${RN}/src/celt_lpc.c ${RN}/src/denoise.c ${RN}/src/kiss_fft.c
+        ${RN}/src/pitch.c ${RN}/src/rnn.c ${RN}/src/rnn_data.c)
+    target_include_directories(rnnoisejni PRIVATE ${RN}/include ${RN}/src)
+    target_compile_options(rnnoisejni PRIVATE -O3 -w)
+    target_link_options(rnnoisejni PRIVATE -Wl,-z,max-page-size=16384)
+    target_link_libraries(rnnoisejni m)
+endif()
