@@ -94,6 +94,8 @@ fun catBrush(c: Cat) = Brush.linearGradient(listOf(Color(c.c1), Color(c.c2)))
 
 @Composable
 fun Home(onCat: (Cat) -> Unit, onTool: (Tool) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { if (Updater.state == Updater.St.IDLE) Updater.check(ctx, false) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2), modifier = modifier,
         contentPadding = PaddingValues(16.dp),
@@ -115,6 +117,7 @@ fun Home(onCat: (Cat) -> Unit, onTool: (Tool) -> Unit, onSettings: () -> Unit, m
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { TaskBanner(onTool) }
+        item(span = { GridItemSpan(maxLineSpan) }) { UpdateCard(false) }
         items(Cat.values().toList()) { c ->
             Box(
                 Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(22.dp))
@@ -163,7 +166,7 @@ fun AboutCard() {
                 TextButton(onClick = { uri.openUri("https://facebook.com/mehedi.am") }) { Text("Facebook") }
                 TextButton(onClick = { uri.openUri("https://github.com/mehedi059") }) { Text("GitHub") }
             }
-            Text("Mediva v1.2.0 • MIT License • Free & ad-free", fontSize = 12.sp)
+            Text("Mediva v" + Updater.currentName(LocalContext.current) + " • MIT License • Free & ad-free", fontSize = 12.sp)
         }
     }
 }
