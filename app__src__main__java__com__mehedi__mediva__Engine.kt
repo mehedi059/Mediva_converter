@@ -56,7 +56,7 @@ data class Picked(
 class Params(
     val startMs: Long, val endMs: Long, val parts: Int,
     val targetMb: Int, val kbps: Int,
-    val targetKb: Int = 0, val fmt: String = "jpg", val width: Int = 0
+    val targetKb: Int = 0, val fmt: String = "jpg", val width: Int = 0, val strength: Int = 85
 )
 
 data class Out(val uri: Uri, val name: String, val mime: String)
@@ -99,7 +99,8 @@ object Engine {
         when (tool.cat) {
             Cat.IMAGE -> Images.process(ctx, tool, picks, prm, prog)
             Cat.DOC -> Docx.convert(ctx, picks[0], prog)
-            else -> av(ctx, tool, picks[0], prm, prog)
+            else -> if (tool == Tool.AUDIO_DENOISE || tool == Tool.VIDEO_DENOISE) Denoise.run(ctx, tool, picks[0], prm, prog)
+                    else av(ctx, tool, picks[0], prm, prog)
         }
 
     private suspend fun av(ctx: Context, tool: Tool, p: Picked, prm: Params, prog: (Float) -> Unit): List<Out> {
@@ -231,7 +232,7 @@ object Engine {
     }
 
     // ---------- Audio (decode -> LAME MP3) ----------
-    private suspend fun encodeMp3(
+    suspend fun encodeMp3(
         ctx: Context, uri: Uri, out: File, startMs: Long, endMs: Long,
         muteS: Long, muteE: Long, kbps: Int, prog: (Float) -> Unit
     ) = withContext(Dispatchers.Default) {
