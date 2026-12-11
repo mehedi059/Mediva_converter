@@ -82,12 +82,14 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
     var kbps by remember { mutableStateOf(Prefs.kbps) }
     var fmt by remember { mutableStateOf(if (tool == Tool.IMAGE_CONVERT) "png" else "jpg") }
     var widthTxt by remember { mutableStateOf("") }
+    var strength by remember { mutableStateOf(85) }
     var msg by remember { mutableStateOf<String?>(null) }
 
     val isImage = tool.cat == Cat.IMAGE
+    val isDenoise = tool == Tool.AUDIO_DENOISE || tool == Tool.VIDEO_DENOISE
     val isRange = tool == Tool.VIDEO_TRIM || tool == Tool.AUDIO_TRIM || tool == Tool.AUDIO_MUTE
     val isCompressAV = tool == Tool.VIDEO_COMPRESS || tool == Tool.AUDIO_COMPRESS
-    val usesKbps = tool == Tool.VIDEO_TO_MP3 || tool == Tool.AUDIO_TO_MP3 || tool == Tool.AUDIO_TRIM || tool == Tool.AUDIO_MUTE || tool == Tool.AUDIO_SPLIT
+    val usesKbps = tool == Tool.VIDEO_TO_MP3 || tool == Tool.AUDIO_TO_MP3 || tool == Tool.AUDIO_TRIM || tool == Tool.AUDIO_MUTE || tool == Tool.AUDIO_SPLIT || tool == Tool.AUDIO_DENOISE
     val mine = Tasks.current == tool
     val running = Tasks.running
     val pv = remember(picks.firstOrNull()?.uri) { if (isRange && picks.isNotEmpty()) Preview(ctx, picks[0].uri) else null }
@@ -121,7 +123,7 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
         val prm = Params(
             startMs = range.start.toLong(), endMs = range.endInclusive.toLong(), parts = parts.toInt(),
             targetMb = if (isImage) 0 else tn, kbps = kbps,
-            targetKb = if (isImage) tn else 0, fmt = fmt, width = widthTxt.toIntOrNull() ?: 0
+            targetKb = if (isImage) tn else 0, fmt = fmt, width = widthTxt.toIntOrNull() ?: 0, strength = strength
         )
         Tasks.start(ctx, tool, picks, prm)
     }
@@ -242,6 +244,7 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
             if (tool == Tool.DOCX_TO_PDF) {
                 Text(tr("Basic conversion: text, headings, tables, images. Complex layouts may differ.", "বেসিক কনভার্সন: লেখা, হেডিং, টেবিল, ছবি। জটিল ডিজাইনে অমিল হতে পারে।"), fontSize = 12.sp)
             }
+            if (isDenoise) DenoiseOptions(strength = strength, onStrength = { strength = it }, enabled = !running)
             if (usesKbps) {
                 Text(tr("MP3 quality", "MP3 কোয়ালিটি"), fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,6 +269,10 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE3E3))) {
                 Text("⚠️ $it", Modifier.padding(14.dp), color = Color(0xFF7A0000))
             }
+        }
+
+        if (mine && !running) Tasks.note?.let {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("ℹ️ $it", Modifier.padding(14.dp), fontSize = 13.sp) }
         }
 
         if (mine && !running && Tasks.results.isNotEmpty()) {
