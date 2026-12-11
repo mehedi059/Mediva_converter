@@ -1,0 +1,201 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.mehedi.mediva
+
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Checks GitHub Releases for a newer signed APK, downloads it and opens the system installer. */
+object Updater {
+    const val REPO = "mehedi059/Mediva_converter"
+
+    enum class St { IDLE, CHECKING, UPTODATE, AVAILABLE, DOWNLOADING, READY, ERROR }
+
+    var state by mutableStateOf(St.IDLE)
+    var latestName by mutableStateOf("")
+    var notes by mutableStateOf("")
+    var progress by mutableFloatStateOf(0f)
+    var error by mutableStateOf<String?>(null)
+    private var apkUrl = ""
+    private var apkFile: File? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun online(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+        val n = cm.activeNetwork ?: return false
+        val c = cm.getNetworkCapabilities(n) ?: return false
+        return c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    fun currentCode(ctx: Context): Long =
+        try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode } catch (_: Exception) { 0L }
+
+    fun currentName(ctx: Context): String =
+        try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+
+    private fun httpGet(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 20000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("User-Agent", "Mediva-Updater")
+        if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
+        return c.inputStream.bufferedReader().use { it.readText() }
+    }
+
+    fun check(ctx: Context, manual: Boolean) {
+        if (state == St.CHECKING || state == St.DOWNLOADING) return
+        val app = ctx.applicationContext
+        if (!online(app)) {
+            if (manual) {
+                error = tr("Internet is needed. Turn on WiFi or mobile data.", "ইন্টারনেট প্রয়োজন। ওয়াইফাই বা মোবাইল ডাটা চালু করুন।")
+                state = St.ERROR
+            }
+            return
+        }
+        state = St.CHECKING; error = null
+        scope.launch {
+            try {
+                val json = JSONObject(httpGet("https://api.github.com/repos/$REPO/releases/latest"))
+                val tag = json.getString("tag_name")
+                val code = tag.filter { it.isDigit() }.toLongOrNull() ?: 0L
+                val assets = json.getJSONArray("assets")
+                var url = ""
+                for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    if (a.getString("name").endsWith(".apk")) { url = a.getString("browser_download_url"); break }
+                }
+                if (code > currentCode(app) && url.isNotEmpty()) {
+                    apkUrl = url
+                    latestName = json.optString("name", tag)
+                    notes = json.optString("body", "")
+                    state = St.AVAILABLE
+                } else state = St.UPTODATE
+            } catch (e: Exception) {
+                if (manual || state == St.CHECKING) {
+                    error = if (e.message?.contains("404") == true)
+                        tr("No release found. Make the repository Public and publish a release.", "কোনো রিলিজ পাওয়া যায়নি। রিপো Public করুন এবং একটা রিলিজ প্রকাশ করুন।")
+                    else tr("Could not check for updates: ", "আপডেট দেখা যায়নি: ") + (e.message ?: "")
+                    state = if (manual) St.ERROR else St.IDLE
+                }
+            }
+        }
+    }
+
+    fun download(ctx: Context) {
+        if (state != St.AVAILABLE) return
+        val app = ctx.applicationContext
+        state = St.DOWNLOADING; progress = 0f; error = null
+        scope.launch {
+            try {
+                val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+                val f = File(dir, "Mediva.apk")
+                val c = URL(apkUrl).openConnection() as HttpURLConnection
+                c.connectTimeout = 15000; c.readTimeout = 30000
+                c.setRequestProperty("User-Agent", "Mediva-Updater")
+                val total = c.contentLengthLong
+                c.inputStream.use { ins ->
+                    f.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        while (true) {
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0) progress = (done.toFloat() / total).coerceIn(0f, 1f)
+                        }
+                    }
+                }
+                apkFile = f
+                state = St.READY
+            } catch (e: Exception) {
+                error = tr("Download failed: ", "ডাউনলোড ব্যর্থ: ") + (e.message ?: "")
+                state = St.ERROR
+            }
+        }
+    }
+
+    fun install(ctx: Context) {
+        val f = apkFile ?: return
+        if (!ctx.packageManager.canRequestPackageInstalls()) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return
+        }
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+        ctx.startActivity(
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+@Composable
+fun UpdateCard(showAlways: Boolean) {
+    val ctx = LocalContext.current
+    val shape = RoundedCornerShape(18.dp)
+    when (Updater.state) {
+        Updater.St.AVAILABLE -> Card(Modifier.fillMaxWidth(), shape = shape) {
+            Column(Modifier.padding(14.dp)) {
+                Text("🔄 " + tr("New version available: ", "নতুন আপডেট এসেছে: ") + Updater.latestName, fontWeight = FontWeight.Bold)
+                if (Updater.notes.isNotBlank()) Text(Updater.notes.take(240), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Button(onClick = { Updater.download(ctx) }, modifier = Modifier.padding(top = 8.dp)) { Text(tr("Update now", "এখনই আপডেট করুন")) }
+            }
+        }
+        Updater.St.DOWNLOADING -> Card(Modifier.fillMaxWidth(), shape = shape) {
+            Column(Modifier.padding(14.dp)) {
+                Text("⬇️ " + tr("Downloading update… ", "আপডেট ডাউনলোড হচ্ছে… ") + "${(Updater.progress * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                LinearProgressIndicator(progress = { Updater.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        }
+        Updater.St.READY -> Card(Modifier.fillMaxWidth(), shape = shape) {
+            Column(Modifier.padding(14.dp)) {
+                Text("✅ " + tr("Downloaded. Tap Install.", "ডাউনলোড শেষ। ইনস্টল চাপুন।"), fontWeight = FontWeight.Bold)
+                Text(tr("If asked, allow Mediva to install apps, then come back and tap Install again.", "অনুমতি চাইলে দিন, তারপর ফিরে এসে আবার ইনস্টল চাপুন।"), fontSize = 12.sp)
+                Button(onClick = { Updater.install(ctx) }, modifier = Modifier.padding(top = 8.dp)) { Text(tr("Install", "ইনস্টল করুন")) }
+            }
+        }
+        Updater.St.CHECKING -> if (showAlways) Text(tr("Checking for updates…", "আপডেট দেখা হচ্ছে…"), fontSize = 13.sp)
+        Updater.St.UPTODATE -> if (showAlways) Text("✅ " + tr("You have the latest version.", "আপনার অ্যাপ সর্বশেষ ভার্সনে আছে।"), fontSize = 13.sp)
+        Updater.St.ERROR -> if (showAlways) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE3E3))) {
+            Text("⚠️ " + (Updater.error ?: ""), Modifier.padding(14.dp), color = Color(0xFF7A0000))
+        }
+        Updater.St.IDLE -> {}
+    }
+}
