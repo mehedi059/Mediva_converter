@@ -89,25 +89,31 @@ object Updater {
         state = St.CHECKING; error = null
         scope.launch {
             try {
-                val json = JSONObject(httpGet("https://api.github.com/repos/$REPO/releases/latest"))
-                val tag = json.getString("tag_name")
-                val code = tag.filter { it.isDigit() }.toLongOrNull() ?: 0L
-                val assets = json.getJSONArray("assets")
-                var url = ""
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    if (a.getString("name").endsWith(".apk")) { url = a.getString("browser_download_url"); break }
+                // Uses the normal github.com redirect (no API limit) to find the newest release tag.
+                val c = URL("https://github.com/$REPO/releases/latest").openConnection() as HttpURLConnection
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 15000; c.readTimeout = 20000
+                c.setRequestProperty("User-Agent", "Mediva-Updater")
+                val rc = c.responseCode
+                val loc = c.getHeaderField("Location") ?: ""
+                c.disconnect()
+                if (rc !in 300..399 || !loc.contains("/releases/tag/")) {
+                    throw IllegalStateException(if (rc == 200 || rc == 404) "404" else "HTTP $rc")
                 }
-                if (code > currentCode(app) && url.isNotEmpty()) {
-                    apkUrl = url
-                    latestName = json.optString("name", tag)
-                    notes = json.optString("body", "")
+                val tag = loc.substringAfterLast('/')
+                val num = tag.filter { it.isDigit() }.toLongOrNull() ?: 0L
+                if (num > currentCode(app)) {
+                    apkUrl = "https://github.com/$REPO/releases/download/$tag/Mediva.apk"
+                    latestName = "Mediva 1.3." + (num - 100)
+                    notes = ""
                     state = St.AVAILABLE
                 } else state = St.UPTODATE
             } catch (e: Exception) {
                 if (manual || state == St.CHECKING) {
                     error = if (e.message?.contains("404") == true)
                         tr("No release found. Make the repository Public and publish a release.", "কোনো রিলিজ পাওয়া যায়নি। রিপো Public করুন এবং একটা রিলিজ প্রকাশ করুন।")
+                    else if (e.message?.contains("403") == true || e.message?.contains("429") == true)
+                        tr("GitHub is busy right now. Try again a little later.", "GitHub এখন ব্যস্ত। একটু পরে আবার চেষ্টা করুন।")
                     else tr("Could not check for updates: ", "আপডেট দেখা যায়নি: ") + (e.message ?: "")
                     state = if (manual) St.ERROR else St.IDLE
                 }
