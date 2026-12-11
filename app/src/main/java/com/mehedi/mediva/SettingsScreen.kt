@@ -121,6 +121,14 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
         }
+        Text(tr("App update", "অ্যাপ আপডেট"), fontWeight = FontWeight.Bold)
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("Current version: ", "বর্তমান ভার্সন: ") + Updater.currentName(ctx), fontSize = 13.sp)
+                Button(onClick = { Updater.check(ctx, true) }) { Text(tr("Check for updates", "আপডেট আছে কি দেখুন")) }
+                UpdateCard(true)
+            }
+        }
         AboutCard()
         Spacer(Modifier.height(24.dp))
     }
