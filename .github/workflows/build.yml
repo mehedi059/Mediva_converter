@@ -85,6 +85,16 @@ jobs:
         run: |
           grep -E -A3 "^e: |What went wrong|error:" build.log | head -80
 
+      - name: Verify APK
+        continue-on-error: true
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=app/build/outputs/apk/release/app-release.apk
+          ls -l "$APK"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|^sdkVersion|^targetSdkVersion|^native-code|^uses-permission|^uses-feature" | head -40
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | grep -E "Verifies|Verified using|SHA-256|DN:" | head -12
+          "$BT/zipalign" -c -P 16 -v 4 "$APK" | tail -3
+
       - name: Publish release (the app reads this to update itself)
         env:
           GH_TOKEN: ${{ github.token }}
