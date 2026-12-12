@@ -5,6 +5,7 @@ package com.mehedi.mediva
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -78,6 +79,44 @@ object Updater {
         return c.inputStream.bufferedReader().use { it.readText() }
     }
 
+    /** Finds the real APK link of a release (works with any asset name, no API limit). */
+    private fun findApk(tag: String): String {
+        try {
+            val c = URL("https://github.com/$REPO/releases/expanded_assets/$tag").openConnection() as HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 20000
+            c.setRequestProperty("User-Agent", "Mediva-Updater")
+            if (c.responseCode == 200) {
+                val html = c.inputStream.bufferedReader().use { it.readText() }
+                val m = Regex("href=\"([^\"]*/releases/download/[^\"]*\\.apk)\"").find(html)
+                if (m != null) {
+                    val h = m.groupValues[1].replace("&amp;", "&")
+                    return if (h.startsWith("http")) h else "https://github.com$h"
+                }
+            }
+        } catch (_: Exception) {}
+        return "https://github.com/$REPO/releases/download/$tag/Mediva.apk"
+    }
+
+    /** Checks the downloaded file before Android's installer sees it, so the real reason is shown. */
+    private fun verify(ctx: Context, f: File): String? {
+        if (!f.exists() || f.length() < 100_000)
+            return tr("The downloaded file is incomplete or not an APK (", "ডাউনলোড করা ফাইল অসম্পূর্ণ বা APK নয় (") + (if (f.exists()) f.length() else 0) + " bytes)."
+        val pm = ctx.packageManager
+        val info = pm.getPackageArchiveInfo(f.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: return tr("The downloaded file is not a valid APK. Try again.", "ডাউনলোড করা ফাইল সঠিক APK নয়। আবার চেষ্টা করুন।")
+        if (info.packageName != ctx.packageName) return tr("This file belongs to a different app.", "এই ফাইল অন্য অ্যাপের।")
+        if (info.longVersionCode <= currentCode(ctx)) return tr("This is not a newer version.", "এটা নতুন ভার্সন নয়।")
+        try {
+            val cur = pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }
+            val neu = info.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }
+            if (cur != null && neu != null && neu.isNotEmpty() && cur.toSet() != neu.toSet())
+                return tr("This update is signed with a different key, so Android will not install it over this app. Uninstall once, install this version by hand; after that updates will work.",
+                    "এই আপডেট অন্য সাইনিং কী দিয়ে সাইন করা, তাই Android এটা এই অ্যাপের ওপর বসাতে দেয় না। একবার আনইনস্টল করে এই ভার্সন হাতে ইনস্টল করুন, তারপর থেকে আপডেট কাজ করবে।")
+        } catch (_: Exception) {}
+        return null
+    }
+
     fun check(ctx: Context, manual: Boolean) {
         if (state == St.CHECKING || state == St.DOWNLOADING) return
         val app = ctx.applicationContext
@@ -105,7 +144,7 @@ object Updater {
                 val tag = loc.substringAfterLast('/')
                 val num = tag.filter { it.isDigit() }.toLongOrNull() ?: 0L
                 if (num > currentCode(app)) {
-                    apkUrl = "https://github.com/$REPO/releases/download/$tag/Mediva.apk"
+                    apkUrl = findApk(tag)
                     latestName = "Mediva 1.3." + (num - 100)
                     notes = ""
                     state = St.AVAILABLE
@@ -163,7 +202,9 @@ object Updater {
                     error = tr("Download was cancelled.", "ডাউনলোড বাতিল হয়েছে।"); state = St.ERROR; finished = true
                 } else if (total > 0) progress = (done.toFloat() / total).coerceIn(0f, 1f)
                 if (found && status == DownloadManager.STATUS_SUCCESSFUL) {
-                    apkFile = f; state = St.READY; finished = true
+                    val bad = verify(app, f)
+                    if (bad != null) { error = bad; state = St.ERROR } else { apkFile = f; state = St.READY }
+                    finished = true
                 } else if (found && status == DownloadManager.STATUS_FAILED) {
                     error = tr("Download failed (code $reason). Check your internet and try again.", "ডাউনলোড ব্যর্থ (কোড $reason)। ইন্টারনেট দেখে আবার চেষ্টা করুন।")
                     state = St.ERROR; finished = true
