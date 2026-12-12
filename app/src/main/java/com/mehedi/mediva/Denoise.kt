@@ -17,6 +17,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,12 +38,13 @@ import java.nio.ByteOrder
 object Rnn {
     val ok: Boolean = try { System.loadLibrary("rnnoisejni"); true } catch (_: Throwable) { false }
     external fun open(): Int
-    external fun process(pcm: ShortArray, len: Int, strength: Float)
+    external fun process(pcm: ShortArray, len: Int, strength: Float, gateDb: Float, focusDb: Float)
     external fun close()
 }
 
 object Denoise {
     private const val SR = 48000
+    var focus by mutableStateOf(false)
 
     fun readFully(ins: InputStream, b: ByteArray): Int {
         var t = 0
@@ -94,10 +98,19 @@ object Denoise {
                 if (!Rnn.ok) error(tr("The offline noise engine is not available in this build.", "এই ভার্সনে অফলাইন নয়েজ ইঞ্জিন নেই।"))
                 val raw = tmp("pcm")
                 toPcm48(ctx, p.uri, raw) { prog(it * 0.3f) }
-                val cl = tmp("pcm")
-                denoisePcm(raw, cl, strength) { prog(0.3f + it * 0.3f) }
-                raw.delete()
-                clean = cl
+                val lvl = prm.strength
+                val mix = if (lvl >= 85) 1f else 0.85f
+                val gateDb = when { lvl >= 100 -> 30f; lvl >= 85 -> 20f; else -> 10f }
+                val focusDb = if (!focus) 0f else when { lvl >= 100 -> 12f; lvl >= 85 -> 15f; else -> 20f }
+                val passes = if (lvl >= 100) 2 else 1
+                var cur = raw
+                for (k in 0 until passes) {
+                    val nxt = tmp("pcm")
+                    denoisePcm(cur, nxt, mix, if (k == 0) gateDb else 0f, if (k == 0) focusDb else 0f) { prog(0.3f + (k + it) / passes * 0.3f) }
+                    cur.delete()
+                    cur = nxt
+                }
+                clean = cur
             }
             val cl = clean!!
             if (!isVideo) {
@@ -194,7 +207,7 @@ object Denoise {
     }
 
     // ---- run RNNoise over the PCM file ----
-    private suspend fun denoisePcm(inF: File, outF: File, strength: Float, prog: (Float) -> Unit) {
+    private suspend fun denoisePcm(inF: File, outF: File, strength: Float, gateDb: Float, focusDb: Float, prog: (Float) -> Unit) {
         val total = inF.length().coerceAtLeast(1)
         if (Rnn.open() < 0) error("noise engine init failed")
         try {
@@ -210,7 +223,7 @@ object Denoise {
                         val padded = ((samples + 479) / 480) * 480
                         val sh = ShortArray(padded)
                         ByteBuffer.wrap(bytes, 0, samples * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(sh, 0, samples)
-                        Rnn.process(sh, padded, strength)
+                        Rnn.process(sh, padded, strength, gateDb, focusDb)
                         val ob = ByteBuffer.allocate(samples * 2).order(ByteOrder.LITTLE_ENDIAN)
                         for (i in 0 until samples) ob.putShort(sh[i])
                         os.write(ob.array())
@@ -266,6 +279,10 @@ fun DenoiseOptions(strength: Int, onStrength: (Int) -> Unit, enabled: Boolean) {
                 FilterChip(selected = strength == v, onClick = { onStrength(v) }, label = { Text(l) }, enabled = enabled)
             }
         }
+        FilterChip(
+            selected = Denoise.focus, onClick = { Denoise.focus = !Denoise.focus }, enabled = enabled,
+            label = { Text(tr("Voice focus (keep the voice nearest the mic)", "কণ্ঠে ফোকাস (মাইকের সবচেয়ে কাছের কণ্ঠ রাখুন)")) }
+        )
         Text(
             when {
                 hasAcc && online -> tr("Online AI is tried first. If it fails, it cleans offline on your phone.", "আগে অনলাইন এআই চেষ্টা হবে। না হলে ফোনেই অফলাইনে পরিষ্কার হবে।")
@@ -273,6 +290,6 @@ fun DenoiseOptions(strength: Int, onStrength: (Int) -> Unit, enabled: Boolean) {
                 else -> tr("Cleans on your phone (offline). For online AI, add a free Auphonic account in Settings.", "ফোনেই (অফলাইনে) পরিষ্কার হবে। অনলাইন এআই চাইলে সেটিংসে ফ্রি Auphonic অ্যাকাউন্ট দিন।")
             }, fontSize = 12.sp
         )
-        Text(tr("Reduces background noise (hiss, fan, crowd). It cannot remove another person's voice or music.", "ব্যাকগ্রাউন্ড নয়েজ (হিস, ফ্যান, ভিড়) কমায়। অন্য কারো কথা বা গান আলাদা করতে পারে না।"), fontSize = 12.sp)
+        Text(tr("Strong + Voice focus removes fan noise between words and quieter background voices. It cannot fully separate two voices of the same loudness.", "কড়া + কণ্ঠে ফোকাস দিলে কথার ফাঁকের ফ্যানের শব্দ আর দূরের/ক্ষীণ পেছনের কথা কমে। সমান জোরের দুটো কণ্ঠ পুরোপুরি আলাদা করতে পারে না।"), fontSize = 12.sp)
     }
 }
