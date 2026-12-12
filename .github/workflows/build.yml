@@ -90,7 +90,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES="$(git log -1 --pretty=%B)"
-          gh release create "v${VERSION_CODE}" "app/build/outputs/apk/release/app-release.apk#Mediva.apk" --repo "$GITHUB_REPOSITORY" --title "Mediva ${VERSION_NAME}" --notes "$NOTES"
+          cp app/build/outputs/apk/release/app-release.apk Mediva.apk
+          gh release create "v${VERSION_CODE}" Mediva.apk --repo "$GITHUB_REPOSITORY" --title "Mediva ${VERSION_NAME}" --notes "$NOTES"
 
       - uses: actions/upload-artifact@v7
         continue-on-error: true
