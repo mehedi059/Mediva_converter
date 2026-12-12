@@ -2,6 +2,7 @@
 
 package com.mehedi.mediva
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -33,6 +34,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
@@ -121,36 +123,51 @@ object Updater {
         }
     }
 
+    /** Uses Android's own download manager: it follows redirects, retries and resumes on weak mobile networks. */
     fun download(ctx: Context) {
         if (state != St.AVAILABLE) return
         val app = ctx.applicationContext
         state = St.DOWNLOADING; progress = 0f; error = null
+        val dir = app.getExternalFilesDir(null) ?: app.cacheDir
+        val f = File(dir, "Mediva-update.apk")
+        if (f.exists()) f.delete()
+        val dm = app.getSystemService(DownloadManager::class.java)
+        val id = try {
+            dm.enqueue(
+                DownloadManager.Request(Uri.parse(apkUrl))
+                    .setTitle("Mediva")
+                    .setDescription(latestName)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                    .setAllowedOverMetered(true)
+                    .setAllowedOverRoaming(true)
+                    .setDestinationUri(Uri.fromFile(f))
+            )
+        } catch (e: Exception) {
+            error = tr("Download failed: ", "ডাউনলোড ব্যর্থ: ") + (e.message ?: ""); state = St.ERROR; return
+        }
         scope.launch {
-            try {
-                val dir = File(app.cacheDir, "updates").apply { mkdirs() }
-                val f = File(dir, "Mediva.apk")
-                val c = URL(apkUrl).openConnection() as HttpURLConnection
-                c.connectTimeout = 15000; c.readTimeout = 30000
-                c.setRequestProperty("User-Agent", "Mediva-Updater")
-                val total = c.contentLengthLong
-                c.inputStream.use { ins ->
-                    f.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        while (true) {
-                            val n = ins.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (total > 0) progress = (done.toFloat() / total).coerceIn(0f, 1f)
-                        }
+            var finished = false
+            while (!finished) {
+                delay(500)
+                var status = -1; var done = 0L; var total = 0L; var reason = 0; var found = false
+                dm.query(DownloadManager.Query().setFilterById(id)).use { c ->
+                    if (c.moveToFirst()) {
+                        found = true
+                        status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                        reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
                     }
                 }
-                apkFile = f
-                state = St.READY
-            } catch (e: Exception) {
-                error = tr("Download failed: ", "ডাউনলোড ব্যর্থ: ") + (e.message ?: "")
-                state = St.ERROR
+                if (!found) {
+                    error = tr("Download was cancelled.", "ডাউনলোড বাতিল হয়েছে।"); state = St.ERROR; finished = true
+                } else if (total > 0) progress = (done.toFloat() / total).coerceIn(0f, 1f)
+                if (found && status == DownloadManager.STATUS_SUCCESSFUL) {
+                    apkFile = f; state = St.READY; finished = true
+                } else if (found && status == DownloadManager.STATUS_FAILED) {
+                    error = tr("Download failed (code $reason). Check your internet and try again.", "ডাউনলোড ব্যর্থ (কোড $reason)। ইন্টারনেট দেখে আবার চেষ্টা করুন।")
+                    state = St.ERROR; finished = true
+                }
             }
         }
     }
