@@ -112,7 +112,16 @@ fun Home(onCat: (Cat) -> Unit, onTool: (Tool) -> Unit, onSettings: () -> Unit, m
                         Text("Mediva", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
                         Text(tr("Video • Audio • Image • Document — offline & free", "ভিডিও • অডিও • ইমেজ • ডকুমেন্ট — অফলাইন ও ফ্রি"), color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp)
                     }
-                    TextButton(onClick = onSettings) { Text("⚙️", fontSize = 26.sp) }
+                    Box(
+                        Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.92f))
+                            .clickable { onSettings() }.padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("⚙️", fontSize = 24.sp)
+                            Text(tr("Settings", "সেটিংস"), fontSize = 11.sp, color = Color(0xFF3B3B58), fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -126,7 +135,7 @@ fun Home(onCat: (Cat) -> Unit, onTool: (Tool) -> Unit, onSettings: () -> Unit, m
                 Column(Modifier.align(Alignment.BottomStart)) {
                     Text(c.emoji, fontSize = 38.sp)
                     Text(tr(c.en, c.bn), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Text(tr(c.dEn, c.dBn), color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp)
+                    Text(tr(c.dEn, c.dBn), color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, maxLines = 3)
                 }
             }
         }
