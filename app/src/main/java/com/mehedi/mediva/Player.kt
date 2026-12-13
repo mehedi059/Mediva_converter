@@ -6,7 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import kotlin.math.roundToInt
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -112,7 +117,7 @@ fun TrimPlayer(
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isVideo) {
                 AndroidView(
-                    factory = { c -> SurfaceView(c).also { pv.player.setVideoSurfaceView(it) } },
+                    factory = { c -> TextureView(c).also { pv.player.setVideoTextureView(it) } },
                     modifier = Modifier.fillMaxWidth().aspectRatio(pv.ratio.coerceIn(0.4f, 3f)).clip(RoundedCornerShape(12.dp))
                 )
             }
@@ -151,6 +156,36 @@ fun TrimPlayer(
                     modifier = Modifier.weight(1f)
                 ) { Text(tr("Last 3 s", "শেষ ৩ সেকেন্ড"), fontSize = 12.sp) }
             }
+        }
+    }
+}
+
+/** Shows the estimated size of the trimmed part and lets the user pick a smaller target size. */
+@Composable
+fun TrimSizeCard(estMb: Float, target: String, onTarget: (String) -> Unit, enabled: Boolean) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("📏 " + tr("Selected part: about ", "বাছাই করা অংশ: প্রায় ") + "%.1f MB".format(estMb), fontWeight = FontWeight.Bold)
+            Text(
+                tr("Leave empty to keep the quality as it is. Or choose a size and the clip is compressed to it.",
+                    "ফাঁকা রাখলে কোয়ালিটি যেমন আছে তেমন থাকবে। সাইজ দিলে ক্লিপটা ওই সাইজে কম্প্রেস হবে।"),
+                fontSize = 12.sp
+            )
+            OutlinedTextField(
+                value = target, onValueChange = { onTarget(it.filter(Char::isDigit).take(4)) },
+                label = { Text(tr("Target size (MB) — optional", "টার্গেট সাইজ (MB) — ঐচ্ছিক")) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(75, 50, 25).forEach { pct ->
+                    val v = maxOf(1, (estMb * pct / 100f).roundToInt())
+                    FilterChip(selected = target == v.toString(), onClick = { onTarget(v.toString()) }, enabled = enabled,
+                        label = { Text("$pct% (~$v MB)", fontSize = 12.sp) })
+                }
+            }
+            FilterChip(selected = target.isEmpty(), onClick = { onTarget("") }, enabled = enabled,
+                label = { Text(tr("Keep quality", "কোয়ালিটি রাখুন"), fontSize = 12.sp) })
         }
     }
 }
