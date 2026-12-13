@@ -119,7 +119,14 @@ object Engine {
             }
             Tool.AUDIO_TRIM -> {
                 val f = tmp("mp3")
-                encodeMp3(ctx, p.uri, f, prm.startMs, prm.endMs, -1, -1, prm.kbps, prog)
+                var k = prm.kbps
+                if (prm.targetMb > 0) {
+                    val selSec = (prm.endMs - prm.startMs).coerceAtLeast(1000) / 1000.0
+                    k = ((prm.targetMb * 1024L * 1024 * 8 * 0.97) / selSec / 1000).toInt()
+                    if (k < 32) error(tr("Target is too small for this length. Choose a bigger size.", "এই দৈর্ঘ্যের জন্য টার্গেট সাইজ খুব ছোট। বড় সাইজ দিন।"))
+                    k = minOf(k, 320)
+                }
+                encodeMp3(ctx, p.uri, f, prm.startMs, prm.endMs, -1, -1, k, prog)
                 outs += save(ctx, f, "${base}_trim.mp3", "audio/mpeg", Cat.AUDIO)
             }
             Tool.AUDIO_MUTE -> {
@@ -152,7 +159,19 @@ object Engine {
             }
             Tool.VIDEO_TRIM -> {
                 val f = tmp("mp4")
-                exportVideo(ctx, p.uri, f, prm.startMs, prm.endMs, false, null, null, prog)
+                var vb: Int? = null
+                var hh: Int? = null
+                if (prm.targetMb > 0) {
+                    val selSec = (prm.endMs - prm.startMs).coerceAtLeast(1000) / 1000.0
+                    val v = (prm.targetMb * 1024.0 * 1024.0 * 8 * 0.92 / selSec - 128_000).toLong()
+                    if (v < 100_000) error(tr("Target is too small for this length. Choose a bigger size.", "এই দৈর্ঘ্যের জন্য টার্গেট সাইজ খুব ছোট। বড় সাইজ দিন।"))
+                    vb = v.toInt()
+                    if (p.width > 0 && p.height > 240) {
+                        val bpp = v / (p.width.toDouble() * p.height * 30.0)
+                        if (bpp < 0.08) hh = max(240, ((p.height * sqrt(bpp / 0.08)).toInt() / 2) * 2)
+                    }
+                }
+                exportVideo(ctx, p.uri, f, prm.startMs, prm.endMs, false, vb, hh, prog)
                 outs += save(ctx, f, "${base}_trim.mp4", "video/mp4", Cat.VIDEO)
             }
             Tool.VIDEO_MUTE -> {
