@@ -108,7 +108,7 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
                 range = 0f..maxOf(p.durationMs, 1L).toFloat()
                 if (!Tasks.running) Tasks.clear()
                 msg = null
-                target = if (isImage) maxOf(20, (p.size / 1024 / 2).toInt()).toString() else maxOf(1, (p.size / 1048576 / 2).toInt()).toString()
+                target = if (tool == Tool.VIDEO_TRIM || tool == Tool.AUDIO_TRIM) "" else if (isImage) maxOf(20, (p.size / 1024 / 2).toInt()).toString() else maxOf(1, (p.size / 1048576 / 2).toInt()).toString()
                 widthTxt = (p.width / 2).toString()
             } catch (e: Exception) { msg = e.message ?: e.toString() }
         }
@@ -193,6 +193,11 @@ fun ToolScreen(tool: Tool, onBack: () -> Unit, modifier: Modifier = Modifier) {
                     endLabel = if (mute) tr("Mute to", "মিউট শেষ") else tr("End", "শেষ"),
                     onScrub = { pv?.seek(it.toLong()) }
                 )
+                if (tool == Tool.VIDEO_TRIM || tool == Tool.AUDIO_TRIM) {
+                    val sel = (range.endInclusive - range.start).coerceAtLeast(0f)
+                    val est = if (p.durationMs > 0) p.size / 1048576f * sel / p.durationMs else 0f
+                    TrimSizeCard(estMb = est, target = target, onTarget = { target = it }, enabled = !running)
+                }
             }
             if (tool == Tool.AUDIO_SPLIT) {
                 val n = parts.toInt()
