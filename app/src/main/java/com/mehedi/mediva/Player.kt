@@ -181,7 +181,8 @@ fun TrimSizeCard(estMb: Float, target: String, onTarget: (String) -> Unit, enabl
                 listOf(75, 50, 25).forEach { pct ->
                     val v = maxOf(1, (estMb * pct / 100f).roundToInt())
                     FilterChip(selected = target == v.toString(), onClick = { onTarget(v.toString()) }, enabled = enabled,
-                        label = { Text("$pct% (~$v MB)", fontSize = 12.sp) })
+                        modifier = Modifier.weight(1f),
+                        label = { Text("$pct% · ${v}MB", fontSize = 11.sp, maxLines = 1, softWrap = false) })
                 }
             }
             FilterChip(selected = target.isEmpty(), onClick = { onTarget("") }, enabled = enabled,
