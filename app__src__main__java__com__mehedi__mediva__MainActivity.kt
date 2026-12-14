@@ -38,6 +38,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import android.app.Activity
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 
 sealed interface Screen {
     data object Home : Screen
@@ -70,12 +76,15 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val m = Modifier.safeDrawingPadding()
                     when (val s = screen) {
-                        Screen.Home -> Home(
-                            onCat = { screen = Screen.Category(it) },
-                            onTool = { screen = Screen.ToolS(it) },
-                            onSettings = { screen = Screen.Settings },
-                            modifier = m
-                        )
+                        Screen.Home -> {
+                            DoubleBackExit()
+                            Home(
+                                onCat = { screen = Screen.Category(it) },
+                                onTool = { screen = Screen.ToolS(it) },
+                                onSettings = { screen = Screen.Settings },
+                                modifier = m
+                            )
+                        }
                         is Screen.Category -> CategoryScreen(s.cat, onTool = { screen = Screen.ToolS(it) }, onBack = { screen = Screen.Home }, modifier = m)
                         is Screen.ToolS -> ToolScreen(s.tool, onBack = { screen = Screen.Category(s.tool.cat) }, modifier = m)
                         Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, modifier = m)
@@ -244,5 +253,19 @@ class TaskService : Service() {
     override fun onDestroy() {
         scope.coroutineContext[Job]?.cancel()
         super.onDestroy()
+    }
+}
+
+@Composable
+fun DoubleBackExit() {
+    val ctx = LocalContext.current
+    var last by remember { mutableStateOf(0L) }
+    BackHandler {
+        val now = SystemClock.elapsedRealtime()
+        if (now - last < 2000) (ctx as? Activity)?.finish()
+        else {
+            last = now
+            Toast.makeText(ctx, tr("Press back again to exit", "বের হতে আবার ব্যাক চাপুন"), Toast.LENGTH_SHORT).show()
+        }
     }
 }
